@@ -1,0 +1,35 @@
+name: Build AMS M-D-Click
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        run: cmake --build build --config Release --parallel
+
+      - name: Build DSP test
+        run: |
+          cmake --build build --config Release --target mdc_dsp_test
+        shell: bash
+
+      - name: Upload plugin
+        uses: actions/upload-artifact@v4
+        with:
+          name: AMS-M-D-Click-${{ matrix.os }}
+          path: |
+            build/AMS_MDClick_artefacts/Release/VST3/
+            build/AMS_MDClick_artefacts/Release/AU/
+            build/AMS_MDClick_artefacts/Release/Standalone/
