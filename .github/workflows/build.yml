@@ -9,7 +9,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-15-intel]   # Intel Mac machines; the plugin is still built for both Apple Silicon and Intel
+        # Mac only for now (add windows-latest back to build Windows too).
+        # Intel Mac machines; the plugin is still built for both Apple Silicon and Intel.
+        os: [macos-15-intel]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
