@@ -35,7 +35,9 @@ public:
 
     juce::AudioProcessorValueTreeState apvts;
     mdc::Declicker engine;
-    float uiScale = 1.0f;
+    std::atomic<float> uiScale { 0.0f };       // window size of this instance; 0 = not chosen yet, use the saved preference
+    std::atomic<float> restoredScale { 0.0f }; // the size found in the last loaded session state
+    std::atomic<int> stateVersion { 0 };       // bumps when a session state is loaded
     std::atomic<int> programVersion { 0 };     // bumps when a preset is loaded (the editor updates its menu)
 
     double getLatencyMs() const { return 1000.0 * getLatencySamples() / juce::jmax (1.0, getSampleRate()); }

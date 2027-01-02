@@ -9,14 +9,10 @@ MainPanel::Knob& MainPanel::addKnob (Panel& parent, const String& id, const Stri
     auto k = std::make_unique<Knob>();
     k->slider.setSliderStyle (Slider::RotaryHorizontalVerticalDrag);
     k->slider.setTextBoxStyle (Slider::TextBoxBelow, false, 74, 16);
-    k->slider.setColour (Slider::rotarySliderFillColourId, kAccent);
-    k->slider.setColour (Slider::thumbColourId, kAccent);
-    k->slider.setColour (Slider::textBoxTextColourId, kText);
     k->slider.setColour (Slider::textBoxOutlineColourId, Colours::transparentBlack);
     k->slider.setTooltip (tip);
     k->label.setText (text, dontSendNotification);
     k->label.setJustificationType (Justification::centred);
-    k->label.setColour (Label::textColourId, kText.withAlpha (0.75f));
     k->label.setFont (theme::headingFont (12.0f));
     k->label.setInterceptsMouseClicks (false, false);
     k->att = std::make_unique<SliderAtt> (processor.apvts, id, k->slider);
@@ -26,14 +22,13 @@ MainPanel::Knob& MainPanel::addKnob (Panel& parent, const String& id, const Stri
     return *knobs.back();
 }
 
-MainPanel::Toggle& MainPanel::addToggle (Panel& parent, const String& id, const String& text, const String& hint, Colour col)
+MainPanel::Toggle& MainPanel::addToggle (Panel& parent, const String& id, const String& text, const String& hint, bool warnColour)
 {
     auto t = std::make_unique<Toggle>();
     t->button.setButtonText (text);
-    t->button.onColour = col;
+    t->button.warnColour = warnColour;
     t->button.setTooltip (hint);
     t->hint.setText (hint, dontSendNotification);
-    t->hint.setColour (Label::textColourId, kText.withAlpha (0.45f));
     t->hint.setFont (theme::bodyFont (10.5f));
     t->hint.setInterceptsMouseClicks (false, false);
     t->att = std::make_unique<ButtonAtt> (processor.apvts, id, t->button);
@@ -49,7 +44,6 @@ MainPanel::MainPanel (MDClickProcessor& p) : processor (p), monitor (p.engine.di
     logoWidth = GlyphArrangement::getStringWidth (theme::logoFont (theme::kLogoSize), kLogoText);
 
     monitorPanel.title = "CLICK MONITOR";  monitorPanel.titleIcon = theme::icon::monitor;
-    monitorPanel.caption = "blue: voice    yellow: clicks removed    last 7 seconds";
     detectPanel.title  = "DETECTION";      detectPanel.titleIcon  = theme::icon::detect;
     repairPanel.title  = "REPAIR";         repairPanel.titleIcon  = theme::icon::repair;
     outputPanel.title  = "OUTPUT";         outputPanel.titleIcon  = theme::icon::output;
@@ -70,13 +64,11 @@ MainPanel::MainPanel (MDClickProcessor& p) : processor (p), monitor (p.engine.di
     red   = &addKnob (repairPanel, "reduction", "REDUCTION",
                       "How much of each click is taken out. 100 % removes it completely");
 
-    listen = &addToggle (outputPanel, "listen", "LISTEN CLICKS", "Hear only what is removed", kWarn);
-    link   = &addToggle (outputPanel, "link", "STEREO LINK", "One detector for both sides", kAccent);
-    bypass = &addToggle (outputPanel, "bypass", "BYPASS", "Original sound, same delay", kWarn);
+    listen = &addToggle (outputPanel, "listen", "LISTEN CLICKS", "Hear only what is removed", true);
+    link   = &addToggle (outputPanel, "link", "STEREO LINK", "One detector for both sides", false);
+    bypass = &addToggle (outputPanel, "bypass", "BYPASS", "Original sound, same delay", true);
 
     resetButton.setTooltip ("Start counting removed clicks from zero");
-    resetButton.setColour (TextButton::buttonColourId, kPanel.brighter (0.12f));
-    resetButton.setColour (TextButton::textColourOffId, kText);
     resetButton.onClick = [this] { countBase = processor.engine.clicksRepaired.load(); lastShown = ~0u; };
     monitorPanel.addAndMakeVisible (stats);
     stats.addAndMakeVisible (resetButton);
@@ -88,20 +80,43 @@ MainPanel::MainPanel (MDClickProcessor& p) : processor (p), monitor (p.engine.di
     for (int i = 0; i < kNumScales; ++i) scaleBox.addItem (String (roundToInt (scaleStep (i) * 100.0f)) + "%", i + 1);
     scaleBox.setTooltip ("Window size; you can also drag the bottom-right corner");
     scaleBox.onChange = [this] { if (onScale && scaleBox.getSelectedId() > 0) onScale (scaleStep (scaleBox.getSelectedId() - 1)); };
-    for (auto* b : { &presetBox, &scaleBox })
-    {
-        b->setColour (ComboBox::backgroundColourId, kPanel.brighter (0.12f));
-        b->setColour (ComboBox::textColourId, kText);
-        b->setColour (ComboBox::outlineColourId, kAccent.withAlpha (0.35f));
-        b->setColour (ComboBox::arrowColourId, kAccent);
-        addAndMakeVisible (b);
-    }
-    for (auto* l : { &presetLabel, &scaleLabel }) { l->setColour (Label::textColourId, kText); l->setFont (theme::bodyFont (12.5f)); addAndMakeVisible (l); }
+    themeButton.setTooltip ("Switch between the dark and the light look");
+    themeButton.onClick = [this] { if (onTheme) onTheme(); };
+    for (auto* b : std::initializer_list<Component*> { &presetBox, &scaleBox, &themeButton }) addAndMakeVisible (b);
+    for (auto* l : { &presetLabel, &scaleLabel }) { l->setFont (theme::bodyFont (12.5f)); addAndMakeVisible (l); }
+    applyColours();
 
     countBase = processor.engine.clicksRepaired.load();
     setSize (kBaseW, kBaseH);
     timerCallback();
     startTimerHz (30);
+}
+
+void MainPanel::applyColours()
+{
+    look.applyColours();
+    monitorPanel.caption = String ("blue: voice    ") + (lightTheme ? "orange" : "yellow") + ": clicks removed    last 7 seconds";
+    for (auto& k : knobs)
+    {
+        k->slider.setColour (Slider::rotarySliderFillColourId, kAccent);
+        k->slider.setColour (Slider::thumbColourId, kAccent);
+        k->slider.setColour (Slider::textBoxTextColourId, kText);
+        k->label.setColour (Label::textColourId, dimText (0.75f));
+    }
+    for (auto& t : toggles) t->hint.setColour (Label::textColourId, dimText (0.45f));
+    resetButton.setColour (TextButton::buttonColourId, controlFill());
+    resetButton.setColour (TextButton::textColourOffId, kText);
+    resetButton.setColour (ComboBox::outlineColourId, kText.withAlpha (0.4f));
+    for (auto* b : { &presetBox, &scaleBox })
+    {
+        b->setColour (ComboBox::backgroundColourId, controlFill());
+        b->setColour (ComboBox::textColourId, kText);
+        b->setColour (ComboBox::outlineColourId, kAccent.withAlpha (0.35f));
+        b->setColour (ComboBox::arrowColourId, kAccent);
+    }
+    for (auto* l : { &presetLabel, &scaleLabel }) l->setColour (Label::textColourId, kText);
+    sendLookAndFeelChange();
+    repaint();
 }
 
 void MainPanel::setScaleDisplay (float scale)
@@ -146,7 +161,7 @@ void MainPanel::paint (Graphics& g)
     g.setTiledImageFill (theme::noiseTile(), 0, 0, 1.0f);
     g.fillAll();
 
-    const DropShadow shadow (Colours::black.withAlpha (0.5f), 12, { 0, 3 });
+    const DropShadow shadow (kShadow.withMultipliedAlpha (0.5f), 12, { 0, 3 });
     for (auto* pn : { &monitorPanel, &detectPanel, &repairPanel, &outputPanel })
     {
         Path box;
@@ -176,7 +191,7 @@ void MainPanel::paint (Graphics& g)
     g.setFont (theme::bodyFont (11.0f));
     g.drawText (kVersionText, badge, Justification::centred);
 
-    g.setColour (kText.withAlpha (0.45f));
+    g.setColour (dimText (0.45f));
     g.setFont (theme::bodyFont (11.5f));
     g.drawText ("MOUTH DE-CLICK", Rectangle<float> (badge.getRight() + 12.0f, 18.0f, 140.0f, 18.0f), Justification::centredLeft);
 }
@@ -205,10 +220,12 @@ void MainPanel::resized()
 {
     auto area = getLocalBounds().reduced (kMargin, 0);
     auto header = area.removeFromTop (52).withTrimmedTop (10).withTrimmedBottom (8);
-    scaleBox.setBounds (header.removeFromRight (80).reduced (0, 2));
+    themeButton.setBounds (header.removeFromRight (30).reduced (0, 2));
+    header.removeFromRight (8);
+    scaleBox.setBounds (header.removeFromRight (76).reduced (0, 2));
     scaleLabel.setBounds (header.removeFromRight (44));
-    header.removeFromRight (14);
-    presetBox.setBounds (header.removeFromRight (200).reduced (0, 2));
+    header.removeFromRight (10);
+    presetBox.setBounds (header.removeFromRight (180).reduced (0, 2));
     presetLabel.setBounds (header.removeFromRight (50));
 
     area.removeFromTop (4);
@@ -241,16 +258,68 @@ void MainPanel::resized()
 }
 
 //==============================================================================
-MDClickEditor::MDClickEditor (MDClickProcessor& p) : AudioProcessorEditor (&p), mdc (p), panel (p)
+float MDClickEditor::readTheme (UiSettings& s)
 {
+    s.reload();
+    applyTheme (s.isLight());
+    return 1.0f;
+}
+
+MDClickEditor::MDClickEditor (MDClickProcessor& p)
+    : AudioProcessorEditor (&p), mdc (p), themeReady (readTheme (*settings)), panel (p)
+{
+    shownLight = lightTheme;
     addAndMakeVisible (panel);
-    panel.onScale = [this] (float s) { setSize (roundToInt ((float) MainPanel::kBaseW * s), roundToInt ((float) MainPanel::kBaseH * s)); };
+    panel.onScale = [this] (float s)
+    {
+        setScale (s);
+        settings->setScale (mdc.uiScale.load());
+        settings->save();
+    };
+    panel.onTheme = [this] { settings->setLight (! settings->isLight()); showTheme(); };
+
+    // Setting the limits makes JUCE resize the window to the smallest allowed size at once. Nothing may be
+    // stored until the real size has been set below (this used to reset every window to 50 %).
     setResizable (true, true);
     setResizeLimits (roundToInt ((float) MainPanel::kBaseW * MainPanel::kMinScale), roundToInt ((float) MainPanel::kBaseH * MainPanel::kMinScale),
                      roundToInt ((float) MainPanel::kBaseW * MainPanel::kMaxScale), roundToInt ((float) MainPanel::kBaseH * MainPanel::kMaxScale));
     getConstrainer()->setFixedAspectRatio ((double) MainPanel::kBaseW / (double) MainPanel::kBaseH);
-    const float s = jlimit (MainPanel::kMinScale, MainPanel::kMaxScale, mdc.uiScale);
+    lastStateVersion = mdc.stateVersion.load();
+    ready = true;
+    setScale (mdc.uiScale.load() > 0.0f ? mdc.uiScale.load() : settings->getScale());
+    startTimerHz (10);
+}
+
+MDClickEditor::~MDClickEditor()
+{
+    stopTimer();
+    settings->save();
+}
+
+void MDClickEditor::setScale (float s)
+{
+    s = jlimit (MainPanel::kMinScale, MainPanel::kMaxScale, s);
     setSize (roundToInt ((float) MainPanel::kBaseW * s), roundToInt ((float) MainPanel::kBaseH * s));
+}
+
+void MDClickEditor::showTheme()
+{
+    applyTheme (settings->isLight());
+    shownLight = lightTheme;
+    panel.applyColours();
+    repaint();
+}
+
+void MDClickEditor::timerCallback()
+{
+    // the look was switched in another M-D-Click window
+    if (settings->isLight() != shownLight) showTheme();
+    // the DAW loaded a session or its own preset while the window was already open
+    if (mdc.stateVersion.load() != lastStateVersion)
+    {
+        lastStateVersion = mdc.stateVersion.load();
+        if (mdc.restoredScale.load() > 0.0f) setScale (mdc.restoredScale.load());
+    }
 }
 
 void MDClickEditor::paint (Graphics& g) { g.fillAll (kBg); }
@@ -260,6 +329,8 @@ void MDClickEditor::resized()
     const float s = (float) getWidth() / (float) MainPanel::kBaseW;
     panel.setTransform (AffineTransform::scale (s));
     panel.setBounds (0, 0, MainPanel::kBaseW, MainPanel::kBaseH);
-    mdc.uiScale = s;
     panel.setScaleDisplay (s);
+    if (! ready) return;
+    mdc.uiScale = s;
+    if (isMouseButtonDownAnywhere()) settings->setScale (s);      // dragged by the corner: new windows follow
 }

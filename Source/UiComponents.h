@@ -8,27 +8,46 @@
 // UI pieces in the ShiftForge style: same colours, LED switches, hardware knobs, rounded boxes.
 namespace mdcui
 {
-const juce::Colour kBg     { 0xff0b1520 };
-const juce::Colour kPanel  { 0xff12212f };
-const juce::Colour kInset  { 0xff07101a };
-const juce::Colour kAccent { 0xff4cc9f0 };
-const juce::Colour kAccent2 { 0xff80ffdb };   // second logo gradient colour
-const juce::Colour kWarn   { 0xfffff700 };
-const juce::Colour kText   { 0xffcfe3f2 };
+// The current colours. One look for all open windows; switched with applyTheme (message thread only).
+inline bool lightTheme = false;
+inline juce::Colour kBg, kPanel, kInset;
+inline juce::Colour kAccent, kAccent2;            // kAccent2: second logo gradient colour
+inline juce::Colour kWarn, kText;
+inline juce::Colour kLine;                        // grid lines
+inline juce::Colour kShadow;
+
+inline void applyTheme (bool light)
+{
+    using C = juce::Colour;
+    lightTheme = light;
+    kBg      = C (light ? 0xffe6edf3 : 0xff0b1520);
+    kPanel   = C (light ? 0xfffbfdfe : 0xff12212f);
+    kInset   = C (light ? 0xffeaf1f6 : 0xff07101a);
+    kAccent  = C (light ? 0xff0b7fab : 0xff4cc9f0);
+    kAccent2 = C (light ? 0xff0fa58c : 0xff80ffdb);
+    kWarn    = C (light ? 0xffd95f02 : 0xfffff700);
+    kText    = C (light ? 0xff1b2f3d : 0xffcfe3f2);
+    kLine    = light ? C (0xff1b2f3d) : juce::Colours::white;
+    kShadow  = light ? C (0xff3a5568).withAlpha (0.45f) : juce::Colours::black;
+}
+// Secondary text: fainter than kText, but still readable on white.
+inline juce::Colour dimText (float alpha) { return kText.withAlpha (lightTheme ? 0.45f + 0.5f * alpha : alpha); }
+inline juce::Colour controlFill()         { return lightTheme ? juce::Colour (0xffedf3f7) : kPanel.brighter (0.12f); }
 
 //==============================================================================
 // LED switch: dark plate, a small light on the left that glows in the switch colour when on.
 class LedToggle : public juce::ToggleButton
 {
 public:
-    juce::Colour onColour = kAccent;
+    bool warnColour = false;      // lights up in the "click" colour instead of the accent colour
 
     void paintButton (juce::Graphics& g, bool over, bool) override
     {
         const auto r = getLocalBounds().toFloat().reduced (0.5f);
         const bool on = getToggleState();
+        const auto onColour = warnColour ? kWarn : kAccent;
         const float rad = juce::jmin (4.0f, r.getHeight() * 0.5f);
-        g.setColour (kInset.brighter (over ? 0.12f : 0.0f));
+        g.setColour (lightTheme ? kInset.darker (over ? 0.06f : 0.0f) : kInset.brighter (over ? 0.12f : 0.0f));
         g.fillRoundedRectangle (r, rad);
         g.setColour (on ? onColour.withAlpha (0.45f) : kText.withAlpha (over ? 0.3f : 0.15f));
         g.drawRoundedRectangle (r, rad, 1.0f);
@@ -41,10 +60,10 @@ public:
             g.setColour (onColour.withAlpha (0.35f)); g.fillEllipse (led.expanded (1.8f));
             g.setColour (onColour);
         }
-        else g.setColour (onColour.darker (2.5f));
+        else g.setColour (lightTheme ? kText.withAlpha (0.22f) : onColour.darker (2.5f));
         g.fillEllipse (led);
 
-        g.setColour (on ? kText : kText.withAlpha (0.55f));
+        g.setColour (on ? kText : dimText (0.55f));
         g.setFont (theme::bodyFont (juce::jmin (12.0f, (r.getHeight() - 2.0f) * 0.5f), true));
         g.drawText (getButtonText(), r.withTrimmedLeft (9.0f + d + 8.0f), juce::Justification::centredLeft);
     }
@@ -63,7 +82,7 @@ public:
     {
         const auto r = getLocalBounds().toFloat();
         const float R = theme::kPanelRadius;
-        g.setGradientFill (juce::ColourGradient (kPanel.brighter (0.1f), 0.0f, 0.0f, kPanel.darker (0.12f), 0.0f, r.getHeight(), false));
+        g.setGradientFill (juce::ColourGradient (lightTheme ? kPanel : kPanel.brighter (0.1f), 0.0f, 0.0f, kPanel.darker (lightTheme ? 0.03f : 0.12f), 0.0f, r.getHeight(), false));
         g.fillRoundedRectangle (r, R);
 
         juce::Path strip;
@@ -74,13 +93,13 @@ public:
         g.drawRoundedRectangle (r.reduced (0.5f), R, 1.0f);
 
         float x = 12.0f;
-        if (titleIcon != nullptr) { theme::drawIcon (g, titleIcon, { x, 7.5f, 19.0f, 19.0f }, kAccent.withAlpha (0.85f)); x += 25.0f; }
-        g.setColour (kAccent.withAlpha (0.85f));
+        if (titleIcon != nullptr) { theme::drawIcon (g, titleIcon, { x, 7.5f, 19.0f, 19.0f }, kAccent.withAlpha (lightTheme ? 1.0f : 0.85f)); x += 25.0f; }
+        g.setColour (kAccent.withAlpha (lightTheme ? 1.0f : 0.85f));
         g.setFont (theme::headingFont (12.0f));
         g.drawText (title, juce::Rectangle<float> (x, 8.0f, r.getWidth() - x - 12.0f, 18.0f), juce::Justification::centredLeft);
         if (caption.isNotEmpty())
         {
-            g.setColour (kText.withAlpha (0.5f));
+            g.setColour (dimText (0.5f));
             g.setFont (theme::bodyFont (10.5f));
             g.drawText (caption, juce::Rectangle<float> (x, 8.0f, r.getWidth() - x - 14.0f, 18.0f), juce::Justification::centredRight);
         }
@@ -90,7 +109,7 @@ public:
     {
         if (isGrey && isGrey())
         {
-            g.setColour (juce::Colour (0xff2a2c32).withAlpha (0.7f));
+            g.setColour (juce::Colour (lightTheme ? 0xffd3dbe1 : 0xff2a2c32).withAlpha (0.7f));
             g.fillRoundedRectangle (getLocalBounds().toFloat().withTrimmedTop (36.0f), theme::kPanelRadius - 2.0f);
         }
     }
@@ -100,6 +119,23 @@ public:
 class Look : public juce::LookAndFeel_V4
 {
 public:
+    // menus and tooltips, which are windows of their own
+    void applyColours()
+    {
+        setColour (juce::PopupMenu::backgroundColourId, lightTheme ? kPanel : kPanel.brighter (0.05f));
+        setColour (juce::PopupMenu::textColourId, kText);
+        setColour (juce::PopupMenu::highlightedBackgroundColourId, kAccent.withAlpha (0.25f));
+        setColour (juce::PopupMenu::highlightedTextColourId, kText);
+        setColour (juce::TooltipWindow::backgroundColourId, lightTheme ? juce::Colours::white : kInset);
+        setColour (juce::TooltipWindow::textColourId, kText);
+        setColour (juce::TooltipWindow::outlineColourId, kAccent.withAlpha (0.4f));
+        setColour (juce::TextEditor::textColourId, kText);
+        setColour (juce::TextEditor::backgroundColourId, kInset);
+        setColour (juce::TextEditor::highlightColourId, kAccent.withAlpha (0.35f));
+        setColour (juce::TextEditor::highlightedTextColourId, kText);
+        setColour (juce::CaretComponent::caretColourId, kAccent);
+    }
+
     void drawRotarySlider (juce::Graphics& g, int x, int y, int w, int h, float pos, float a0, float a1, juce::Slider& s) override
     {
         const auto b = juce::Rectangle<float> ((float) x, (float) y, (float) w, (float) h).reduced (1.0f);
@@ -117,7 +153,7 @@ public:
 
         juce::Path track;
         track.addCentredArc (c.x, c.y, arcR, arcR, 0.0f, a0, a1, true);
-        g.setColour (kInset.brighter (0.3f).withAlpha (alpha));
+        g.setColour ((lightTheme ? juce::Colour (0xffcbd8e1) : kInset.brighter (0.3f)).withAlpha (alpha));
         g.strokePath (track, juce::PathStrokeType (lw, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 
         const float angle = a0 + pos * (a1 - a0);
@@ -131,14 +167,14 @@ public:
 
         // hardware cap: shadow, shaded outer skirt, flat centre, accent pointer
         const float br = arcR - lw - 2.0f;
-        const auto body = kPanel;
+        const auto body = lightTheme ? juce::Colour (0xfff3f7fa) : kPanel;
         juce::Path cap;
         cap.addEllipse (c.x - br, c.y - br, br * 2.0f, br * 2.0f);
-        juce::DropShadow (juce::Colours::black.withAlpha (0.6f * alpha), 5, { 0, 3 }).drawForPath (g, cap);
+        juce::DropShadow (kShadow.withMultipliedAlpha (0.6f * alpha), 5, { 0, 3 }).drawForPath (g, cap);
         g.setGradientFill (juce::ColourGradient (body.brighter (0.25f).withAlpha (alpha), c.x, c.y - br,
-                                                 body.darker (0.35f).withAlpha (alpha), c.x, c.y + br, false));
+                                                 body.darker (lightTheme ? 0.16f : 0.35f).withAlpha (alpha), c.x, c.y + br, false));
         g.fillPath (cap);
-        g.setColour (juce::Colours::black.withAlpha (0.4f * alpha));
+        g.setColour (kShadow.withMultipliedAlpha (0.4f * alpha));
         g.strokePath (cap, juce::PathStrokeType (1.0f));
         const float inner = br * 0.72f;
         g.setColour (body.withAlpha (alpha));
@@ -188,7 +224,7 @@ public:
 };
 
 //==============================================================================
-// Scrolling picture of the last ~6 seconds: the voice (blue, in dB) and every repaired click (yellow).
+// Scrolling picture of the last ~6 seconds: the voice (blue, in dB) and every repaired click (yellow; orange in the light look).
 class ClickMonitor : public juce::Component
 {
 public:
@@ -234,13 +270,13 @@ public:
         for (int db = 0; db >= -36; db -= 12)
         {
             const float yy = half * toLevel (juce::Decibels::decibelsToGain ((float) db));
-            g.setColour (juce::Colours::white.withAlpha (db == 0 ? 0.08f : 0.05f));
+            g.setColour (kLine.withAlpha (db == 0 ? 0.10f : 0.06f));
             g.drawHorizontalLine ((int) (mid - yy), a.getX(), a.getRight());
             g.drawHorizontalLine ((int) (mid + yy), a.getX(), a.getRight());
-            g.setColour (kText.withAlpha (0.3f));
+            g.setColour (dimText (0.3f));
             g.drawText (juce::String (db) + " dB", juce::Rectangle<float> (labels.getX(), mid - yy - 6.0f, labels.getWidth(), 11.0f), juce::Justification::right);
         }
-        g.setColour (juce::Colours::white.withAlpha (0.12f));
+        g.setColour (kLine.withAlpha (0.14f));
         g.drawHorizontalLine ((int) mid, a.getX(), a.getRight());
 
         const int n = juce::jmin (kCols, (int) a.getWidth());
@@ -304,20 +340,39 @@ public:
         g.setColour (kInset);
         g.fillRoundedRectangle (r, 6.0f);
         r.reduce (8.0f, 10.0f);
-        g.setColour (kText.withAlpha (0.55f));
+        g.setColour (dimText (0.55f));
         g.setFont (theme::headingFont (11.0f));
         g.drawText ("CLICKS REMOVED", r.removeFromTop (16.0f), juce::Justification::centred);
         g.setColour (kWarn);
         g.setFont (theme::headingFont (34.0f));
         g.drawText (juce::String (clicks), r.removeFromTop (42.0f), juce::Justification::centred);
         r.removeFromTop (4.0f);
-        g.setColour (kText.withAlpha (0.55f));
+        g.setColour (dimText (0.55f));
         g.setFont (theme::headingFont (11.0f));
         g.drawText ("LATENCY", r.removeFromTop (16.0f), juce::Justification::centred);
         g.setColour (kAccent);
         g.setFont (theme::bodyFont (13.0f, true));
         g.drawText (juce::String (latencyMs, 1) + " ms  (" + juce::String (juce::jmax (0, latencySamples)) + " smp)",
                     r.removeFromTop (18.0f), juce::Justification::centred);
+    }
+};
+
+//==============================================================================
+// Sun / moon button in the header: switches between the dark and the light look.
+class ThemeButton : public juce::Button
+{
+public:
+    ThemeButton() : juce::Button ("Light / dark look") {}
+    void paintButton (juce::Graphics& g, bool over, bool) override
+    {
+        const auto r = getLocalBounds().toFloat();
+        g.setColour (controlFill()); g.fillRect (r);
+        g.setColour (kAccent.withAlpha (over ? 0.8f : 0.35f)); g.drawRect (r.reduced (0.5f), 1.0f);
+        auto p = theme::svgPath (lightTheme ? theme::icon::moon : theme::icon::sun);
+        const float s = juce::jmin (r.getWidth(), r.getHeight()) * 0.66f / 24.0f;
+        p.applyTransform (juce::AffineTransform::translation (-12.0f, -12.0f).scaled (s).translated (r.getCentreX(), r.getCentreY()));
+        g.setColour (kAccent);
+        g.strokePath (p, juce::PathStrokeType (1.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
     }
 };
 } // namespace mdcui

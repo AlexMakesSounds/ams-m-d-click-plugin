@@ -1,5 +1,5 @@
 // Loads the real plugin offline, plays a synthetic voice-over take with mouth clicks through it,
-// and saves a picture of its window:   ./mdc_snapshot out.png [scale]
+// and saves a picture of its window:   ./mdc_snapshot out.png [scale] [light]
 // Also checks the plugin itself: latency reported to the host, processing cost per block, state save/load.
 #include <chrono>
 #include <juce_audio_utils/juce_audio_utils.h>
@@ -12,6 +12,39 @@ int main (int argc, char** argv)
     juce::ScopedJuceInitialiser_GUI gui;
     const juce::String outPath = argc > 1 ? juce::String (argv[1]) : "mdclick.png";
     const float scale = argc > 2 ? (float) std::atof (argv[2]) : 1.0f;
+
+    juce::SharedResourcePointer<UiSettings> settings;
+    int fails = 0;
+    auto expect = [&fails] (const char* what, float got, float want)
+    {
+        const bool ok = std::abs (got - want) < 0.01f;
+        std::printf ("%s  %-58s %.0f %%\n", ok ? "ok  " : "FAIL", what, 100.0 * (double) got);
+        if (! ok) ++fails;
+    };
+    {
+        // window size: the default, kept on reopening, in new instances and in saved sessions
+        const float userScale = settings->getScale(); const bool userLight = settings->isLight();
+        settings->setScale (UiSettings::kDefaultScale); settings->save();
+        auto widthOf = [] (juce::AudioProcessorEditor& e) { return (float) e.getWidth() / (float) MainPanel::kBaseW; };
+        auto open = [] (MDClickProcessor& p) { return std::unique_ptr<juce::AudioProcessorEditor> (p.createEditor()); };
+        auto choose = [] (juce::AudioProcessorEditor& e, float s) { dynamic_cast<MDClickEditor&> (e).getPanel().onScale (s); };
+        MDClickProcessor a;
+        { auto e = open (a); expect ("first window", widthOf (*e), 0.75f); }
+        { auto e = open (a); expect ("same instance, reopened", widthOf (*e), 0.75f); choose (*e, 1.25f); expect ("user picks 125 %", widthOf (*e), 1.25f); }
+        { auto e = open (a); expect ("same instance, reopened after the choice", widthOf (*e), 1.25f); }
+        MDClickProcessor b;
+        { auto e = open (b); expect ("new instance follows the choice", widthOf (*e), 1.25f); choose (*e, 1.0f); }
+        juce::MemoryBlock session; a.getStateInformation (session);
+        MDClickProcessor c; c.setStateInformation (session.getData(), (int) session.getSize());
+        { auto e = open (c); expect ("session reloaded: instance keeps its own size", widthOf (*e), 1.25f); }
+        juce::ValueTree old (a.apvts.copyState()); old.removeProperty ("windowScale", nullptr); old.setProperty ("uiScale", 0.5, nullptr);
+        juce::MemoryBlock v01; if (auto xml = old.createXml()) juce::AudioProcessor::copyXmlToBinary (*xml, v01);
+        MDClickProcessor d; d.setStateInformation (v01.getData(), (int) v01.getSize());
+        { auto e = open (d); expect ("v0.1 session (wrong 50 % inside) uses the preference", widthOf (*e), 1.0f); }
+        settings->setScale (userScale); settings->setLight (userLight);
+    }
+    const bool userLight = settings->isLight();
+    if (argc > 3) settings->setLight (juce::String (argv[3]) == "light");
 
     auto proc = std::make_unique<MDClickProcessor>();
     const int fs = 48000, block = 128;
@@ -57,5 +90,6 @@ int main (int argc, char** argv)
     juce::PNGImageFormat().writeImageToStream (img, os);
     std::printf ("saved %s (%d x %d)\n", f.getFullPathName().toRawUTF8(), img.getWidth(), img.getHeight());
     ed.reset();
-    return 0;
+    settings->setLight (userLight);
+    return fails;
 }

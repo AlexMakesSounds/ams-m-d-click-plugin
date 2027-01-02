@@ -105,7 +105,10 @@ void MDClickProcessor::setCurrentProgram (int i)
 void MDClickProcessor::getStateInformation (MemoryBlock& dest)
 {
     auto state = apvts.copyState();
-    state.setProperty ("uiScale", uiScale, nullptr);
+    // "windowScale", not v0.1's "uiScale": that one was always stored as 50 % by mistake
+    state.removeProperty ("uiScale", nullptr);
+    if (uiScale.load() > 0.0f) state.setProperty ("windowScale", uiScale.load(), nullptr);
+    else                       state.removeProperty ("windowScale", nullptr);
     state.setProperty ("program", currentProgram, nullptr);
     if (auto xml = state.createXml()) copyXmlToBinary (*xml, dest);
 }
@@ -116,10 +119,12 @@ void MDClickProcessor::setStateInformation (const void* data, int size)
         if (xml->hasTagName (apvts.state.getType()))
         {
             auto t = ValueTree::fromXml (*xml);
-            uiScale = (float) (double) t.getProperty ("uiScale", 1.0);
+            restoredScale = (float) (double) t.getProperty ("windowScale", 0.0);
+            if (restoredScale.load() > 0.0f) uiScale = restoredScale.load();
             currentProgram = (int) t.getProperty ("program", 0);
             apvts.replaceState (t);
             ++programVersion;
+            ++stateVersion;
         }
 }
 
